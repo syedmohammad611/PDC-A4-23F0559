@@ -1,13 +1,18 @@
 """Prime Counting Benchmark for PDC Assignment 4 (Question 3)."""
 
+import csv
 import math
 import multiprocessing as mp
 from multiprocessing.pool import Pool
+from pathlib import Path
 import time
 import numpy as np
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+RAW_CSV = ROOT_DIR / "results" / "raw_timings.csv"
 PROBLEM_SIZES = [10**6, 10**7, 10**8]
 PROCESS_COUNTS = [1, 2, 4, 8]
+REPEATS = 5
 SEGMENT_SIZE = 524_288
 EXPECTED_PRIMES = {10**6: 78_498, 10**7: 664_579, 10**8: 5_761_455}
 
@@ -68,3 +73,34 @@ def count_primes_parallel(n: int, p: int, pool: Pool) -> int:
                 tasks.append((low, high, base_primes))
         total += sum(pool.map(_sieve_range, tasks))
     return total
+
+
+def run_benchmarks(out_csv: Path = RAW_CSV) -> None:
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+    records = []
+    for _ in range(2):
+        count_primes_serial(10**7)
+    for n in PROBLEM_SIZES:
+        for r in range(1, REPEATS + 1):
+            t0 = time.perf_counter()
+            found = count_primes_serial(n)
+            dt = time.perf_counter() - t0
+            assert found == EXPECTED_PRIMES[n]
+            records.append(["serial", n, 1, r, f"{dt:.6f}"])
+    for p in PROCESS_COUNTS:
+        with mp.Pool(processes=p) as pool:
+            for n in PROBLEM_SIZES:
+                for r in range(1, REPEATS + 1):
+                    t0 = time.perf_counter()
+                    found = count_primes_parallel(n, p, pool)
+                    dt = time.perf_counter() - t0
+                    assert found == EXPECTED_PRIMES[n]
+                    records.append(["parallel", n, p, r, f"{dt:.6f}"])
+    with open(out_csv, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["workload", "n", "p", "run", "time_sec"])
+        writer.writerows(records)
+
+
+if __name__ == "__main__":
+    run_benchmarks()

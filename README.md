@@ -76,3 +76,19 @@ python src/main.py
 ![Total Overhead vs p](figures/overhead_vs_p.png)
 
 ---
+
+## Performance Analysis
+
+The measured results across $n \in \{10^6, 10^7, 10^8\}$ and $p \in \{1, 2, 4, 8\}$ show a clear transition between overhead-dominated execution at small inputs and compute-bound parallel scaling at larger problem sizes.
+
+### Overhead Sources
+Total overhead $T_o = p \cdot T_P - T_S$ captures all work and idle cycles absent from the serial baseline. Three main sources appear in our multiprocessing sieve:
+1. **IPC and task scheduling latency**: On Windows, `multiprocessing.Pool.map` serializes task tuples and wakes worker processes over named pipes, then waits at an implicit reduction barrier before summing counts. At $n = 10^6$ ($T_S = 1.12\text{ ms}$), this fixed dispatch latency exceeds the computational work itself, keeping $T_P \ge 0.94\text{ ms}$ and causing $T_o$ to grow monotonically from $0.17\text{ ms}$ ($p=1$) to $12.25\text{ ms}$ ($p=8$).
+2. **Redundant setup work**: Computing base primes up to $\lfloor\sqrt{n}\rfloor$ is replicated in the parent and cached locally per worker to avoid pickling large integer lists, adding a small serial setup term.
+3. **Memory-bandwidth and cache contention**: Each worker sweeps a `524,288`-byte boolean array inside NumPy's strided slicing loop. When $p = 8$, eight concurrent processes exceed the 6 physical cores of the Ryzen 5 3600, forcing two workers onto SMT sibling threads and saturating the shared L3 cache and dual-channel memory bus. This explains why $T_o$ at $n = 10^8$ jumps nearly tenfold from $0.0647\text{ s}$ ($p=4$) to $0.6106\text{ s}$ ($p=8$).
+
+### Efficiency Trends & Scalability Limits
+Parallel efficiency $E = S / p$ drops rapidly as $p$ increases for small $n$: at $n = 10^6$, efficiency falls from $0.867$ ($p=1$) to $0.084$ ($p=8$), yielding net slowdowns ($S < 1$) for $p \ge 4$. At $n = 10^7$ and $n = 10^8$, the larger computational granularity amortizes IPC overhead well up to $p = 4$, maintaining strong efficiency of $0.766$ and $0.787$, respectively. Beyond $p = 4$, strong scaling hits both an architectural and a memory-bandwidth wall: at $n = 10^8$, $T_P$ actually worsens from $0.0758\text{ s}$ ($p=4$) to $0.1061\text{ s}$ ($p=8$), driving efficiency down to $0.281$. From an isoefficiency standpoint, keeping $E \ge 0.60$ is straightforward up to $p = 4$ (requiring $n \approx 5.44 \times 10^6$), whereas pushing past the physical core count to $p = 8$ causes overhead to grow faster than useful sieve work, requiring orders-of-magnitude larger $n$ to recover efficiency.
+
+### Speedup Curve & Parallel Fraction
+Under Amdahl's Law, the experimentally derived serial fraction $f = (1/S - 1/p)/(1 - 1/p)$ isolates the effective non-parallelizable portion of the runtime. For $n = 10^8$ up to $p = 4$, the speedup curve rises smoothly to $S = 3.147$ with $f \approx 0.090\text{--}0.147$, indicating that roughly **85% to 91%** of the program behaves as embarrassingly parallel segmented sieving while the remaining 9%–15% reflects base-prime computation, process synchronization, and shared-bus contention. For $n = 10^6$, $f > 1$ confirms negative scaling where communication cost outweighs parallel gains. At $p = 8$, the apparent jump to $f = 0.366$ ($n = 10^8$) shows that Amdahl's effective serial fraction absorbs hardware contention effects once physical cores and memory bandwidth are oversubscribed, capping peak achievable speedup near $3.15\times$ on this 6-core machine.

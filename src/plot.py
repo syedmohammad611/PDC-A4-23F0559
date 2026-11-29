@@ -126,6 +126,15 @@ def generate_all_plots(df: pd.DataFrame, out_dir: Path = FIGURES_DIR) -> None:
         fig.savefig(out_dir / fname, dpi=150)
         plt.close(fig)
 
+    fig, axes = plt.subplots(2, 2, figsize=(13, 9.5))
+    _plot_time(axes[0, 0], df)
+    _plot_speedup(axes[0, 1], df)
+    _plot_efficiency(axes[1, 0], df)
+    _plot_overhead(axes[1, 1], df)
+    fig.suptitle("Parallel Prime Counter Performance Dashboard", fontsize=14, fontweight="bold")
+    fig.tight_layout(rect=[0, 0, 1, 0.96])
+    fig.savefig(out_dir / "dashboard.png", dpi=150)
+    plt.close(fig)
 
 
 if __name__ == "__main__":
